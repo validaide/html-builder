@@ -69,17 +69,37 @@ final class PurifierBuilder
         'aria-valuenow',
     ];
 
+    private static ?HTMLPurifier $purifier         = null;
+    private static ?string       $cachePath        = null;
+    private static ?int          $cachePermissions = null;
+
+    public static function configureCache(string $path, int $permissions): void
+    {
+        if (self::$cachePath === $path && self::$cachePermissions === $permissions) {
+            return;
+        }
+
+        self::$cachePath        = $path;
+        self::$cachePermissions = $permissions;
+        self::$purifier         = null;
+    }
+
     public static function purifier(): HTMLPurifier
     {
-        static $purifier;
-
-        if (is_null($purifier)) {
+        if (self::$purifier === null) {
             $config = HTMLPurifier_Config::createDefault();
             $config->set('Attr.EnableID', true);
             $config->set('AutoFormat.RemoveEmpty', false);
             $config->set('AutoFormat.RemoveEmpty.RemoveNbsp', false);
             $config->set('CSS.Trusted', true);
-            $config->set('Cache.SerializerPath', sys_get_temp_dir());
+            $config->set('Cache.SerializerPath', self::$cachePath ?? sys_get_temp_dir());
+            if (self::$cachePath !== null) {
+                // HTMLPurifier only creates the subfolders and warns when the folder itself is missing
+                if (!is_dir(self::$cachePath)) {
+                    @mkdir(self::$cachePath, self::$cachePermissions, true);
+                }
+                $config->set('Cache.SerializerPermissions', self::$cachePermissions);
+            }
             // Allow '_blank' as frame target, see: https://www.pivotaltracker.com/story/show/184089749
             $config->set('Attr.AllowedFrameTargets', ['_blank']);
 
@@ -90,10 +110,10 @@ final class PurifierBuilder
                 self::enrichDataDefinitions($def);
             }
 
-            $purifier = new HTMLPurifier($config);
+            self::$purifier = new HTMLPurifier($config);
         }
 
-        return $purifier;
+        return self::$purifier;
     }
 
     /**
